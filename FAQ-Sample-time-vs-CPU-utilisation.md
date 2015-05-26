@@ -14,8 +14,7 @@ sample  cpu
 
 How were these numbers measured?
 On my B+ board the sample rate of 10 us causes definitely a few percentages less utilization than 5 us.
-@joan2937
-Owner
-joan2937 commented 14 hours ago
+
+joan2937 commented
 
 Frankly I don't remember. They are guide figures. I think I was running https://www.youtube.com/watch?v=2vq0Q4dD6KE at the time to get some idea myself.

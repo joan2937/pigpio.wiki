@@ -1,5 +1,6 @@
 # Known Issues with Work-Arounds
 ## "socket connect failed" but only if starting pigpiod via systemctl [#203](https://github.com/joan2937/pigpio/issues/203)
+### *UPDATE: Resolved with upgrade to pigpio V73.*
 The '-l' option on *pigpiod* is intended to allow **localhost only** connection to the daemon.  The Raspbian distribution uses localhost only option in `/lib/systemd/system/pigpiod.service`, presumably for security reasons.
 
 After basic support for IPv6 was introduced in pigpio, (circa V61), the '-l' option binds exclusively to the IPv6 loopback address '::1'.
@@ -46,3 +47,4 @@ $ python -c "import pigpio; pi=pigpio.pi(); exit()"
 ```
 ## Pigpio cant connect to localhost(8888) [#195](https://github.com/joan2937/pigpio/issues/195)
 Similar issue and W/A as #203 above.
+### *UPDATE: Resolved with upgrade to pigpio V73.*

@@ -1,50 +1,120 @@
-# Known Issues with Work-Arounds
-## "socket connect failed" but only if starting pigpiod via systemctl [#203](https://github.com/joan2937/pigpio/issues/203)
-### *UPDATE: Resolved with upgrade to pigpio V73.*
-The '-l' option on *pigpiod* is intended to allow **localhost only** connection to the daemon.  The Raspbian distribution uses localhost only option in `/lib/systemd/system/pigpiod.service`, presumably for security reasons.
+# Latest Release: 76
 
-After basic support for IPv6 was introduced in pigpio, (circa V61), the '-l' option binds exclusively to the IPv6 loopback address '::1'.
+## New APIs
+* gpioWaveCreatePad (pigpio C I/F)
+* wave_create_and_pad (Python module and pigpiod C I/F)
+* wvcap (pigs)
 
-To circumvent connection failures from clients attempting to connect with IPv4 localhost (127.0.0.1), the daemon must be started using the '-n' option with the IPv4 localhost address.  To do so with systemd, patch the pigpiod.service file as follows:
+### pigpio C I/F
+
+`int gpioWaveCreatePad(int pctCB, int pctBOOL, int pctTOOL);`
+
+Similar to [*gpioWaveCreate*], this function creates a waveform but pads the consumed  
+resources. Padded waves of equal dimension can be re-cycled efficiently allowing  
+newly created waves to re-use the resources of deleted waves of the same dimension.  
 ```
-# delete
-ExecStart=/usr/bin/pigpiod -l
-# add
-ExecStart=/usr/bin/pigpiod -n 127.0.0.1
+pctCB: 0-100, the percent of all DMA control blocks to consume.
+pctBOOL: 0-100, percent On-Off-Level (OOL) buffer to consume for wave output.
+pctTOOL: 0-100, the percent of OOL buffer to consume for wave input (flags).
 ```
-#### Example clients connecting to pigpiod
-(starting from a fresh Raspbian install)
+Upon success a wave id greater than or equal to 0 is returned, otherwise  
+PI_EMPTY_WAVEFORM, PI_TOO_MANY_CBS, PI_TOO_MANY_OOL, or PI_NO_WAVEFORM_ID.  
+Waveform data provided by [*gpioWaveAdd**] and [*rawWaveAdd**] functions are 
+consumed by this function.  
+
+A usage would be the creation of two waves where one is filled while the other is   being transmitted.  Each wave is assigned 50% of the resources. This buffer 
+structure allows the transmission of infinite wave sequences.  
+```c++
+  // get firstWaveChunk, somehow
+  gpioWaveAddGeneric(firstWaveChunk);
+  wid = gpioWaveCreatePad(50, 50, 0);
+  gpioWaveTxSend(wid, PI_WAVE_MODE_ONE_SHOT);
+  // get nextWaveChunk
+  while (nextWaveChunk) {
+     gpioWaveAddGeneric(nextWaveChunk);
+     nextWid = gpioWaveCreatePad(50, 50, 0);
+     gpioWaveTxSend(nextWid, PI_WAVE_MODE_ONE_SHOT_SYNC);
+     while(gpioWaveTxAt() == wid) time_sleep(0.1);
+     gpioWaveDelete(wid);
+     wid = nextWid;
+     // get nextWaveChunk
+  }
 ```
-$ sudo apt-get install pigpio python-pigpio
-$ sudo systemctl start pigpiod
-$ pigs hwver
-socket connect failed
-# pigs fails to connect using IPv4
-$ python -c "import pigpio; pi=pigpio.pi(); exit()"
-# python client connects successfully
-$ sudo systemctl stop pigpiod
-$ python -c "import pigpio; pi=pigpio.pi(); exit()"
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-Can't connect to pigpio at localhost(8888)
+### Python
+```python
+def wave_create_and_pad(self, percent):
+"""
+    This function creates a waveform like [*wave_create*] but pads the consumed
+    resources. Where percent gives the percentage of the resources to use
+    (in terms of the theoretical maximum, not the current amount free).
+    This allows the reuse of deleted waves while a transmission is active.
+    
+    Upon success a wave id greater than or equal to 0 is returned, otherwise
+    PI_EMPTY_WAVEFORM, PI_TOO_MANY_CBS, PI_TOO_MANY_OOL, or PI_NO_WAVEFORM_ID.
+    . .
+    percent: 0-100, size of waveform as percentage of maximum available.
+    . .
+    The data provided by the [*wave_add_**] functions are consumed by this
+    function.
+    
+    As many waveforms may be created as there is space available. The
+    wave id is passed to [*wave_send_**] to specify the waveform to transmit.
+    
+    A usage would be the creation of two waves where one is filled while the
+    other is being transmitted.  Each wave is assigned 50% of the resources.
+    This buffer structure allows the transmission of infinite wave sequences.
+    
+    Normal usage:
+    Step 1. [*wave_clear*] to clear all waveforms and added data.
+    Step 2. [*wave_add_**] calls to supply the waveform data.
+    Step 3. [*wave_create_and_pad*] to create a waveform of uniform size.
+    Step 4. [*wave_send_**] with the id of the waveform to transmit.
+    Repeat steps 2-4 as needed.
+    Step 5. Any wave id can now be deleted and another wave of the same size
+            can be created in its place.
+"""
+    wid = pi.wave_create_and_pad(50)
+```
+### Pigs
+WVCAP ::
 
-Did you start the pigpio daemon? E.g. sudo pigpiod
+Similar to [*WVCRE*], this command creates a waveform but pads the consumed
+resources to a fixed size, specified as a percent of total resource.
+Padded waves of equal size can be re-cycled efficiently allowing newly
+created waves to re-use the resources of deleted waves of the same dimension.
 
-Did you specify the correct Pi host/port in the environment
-variables PIGPIO_ADDR/PIGPIO_PORT?
-E.g. export PIGPIO_ADDR=soft, export PIGPIO_PORT=8888
+Upon success a wave id (>=0) is returned.  On error a negative status
+code will be returned.
 
-Did you specify the correct Pi host/port in the
-pigpio.pi() function? E.g. pigpio.pi('soft', 8888)
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-# Python can't connect because the daemon isn't running.
-$ sudo pigpiod -n 127.0.0.1
-$ pigs hwver
-10494163
-# pigs is now connecting to the daemon.
-$ python -c "import pigpio; pi=pigpio.pi(); exit()"
-# python client connects using '127.0.0.1' also.
+The data provided by the [*WVAG*] and [*WVAS*] commands are
+consumed by this command.
+
+As many waveforms may be created as there is space available.
+The wave id is passed to [*WVTX*] or [*WVTXR*] to specify the
+waveform to transmit.
+
+Normal usage would be
+
+Step 1. [*WVCLR*] to clear all waveforms and added data.
+
+Step 2. [*WVAG*]/[*WVAS*] calls to supply the waveform data.
+
+Step 3. [*WVCAP*] to create a waveform of a uniform size.
+
+Step 4. [*WVTX*] or [*WVTXR*] with the id of the waveform to transmit.
+
+Repeat steps 2 - 4 as needed.
+
+Step 5. Any wave id can now be deleted and another wave of the same size
+        can be created in its place.
 
 ```
-## Pigpio cant connect to localhost(8888) [#195](https://github.com/joan2937/pigpio/issues/195)
-Similar issue and W/A as #203 above.
-### *UPDATE: Resolved with upgrade to pigpio V73.*
+# Create a wave that consumes 50% of the total resource:
+
+$ pigs wvag 16 0 5000000 0 16 5000000
+2
+$ pigs wvcap 50
+0
+$ pigs wvtx 0
+11918
+```
